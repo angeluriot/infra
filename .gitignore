@@ -3,3 +3,6 @@ env/*.env
 certs/*
 !certs/.gitkeep
 data/
+
+# Version pins (e.g. PAPERMAP_TAG=sha-1a2b3c4), only on the VPS
+/.env

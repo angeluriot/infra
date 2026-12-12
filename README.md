@@ -16,6 +16,7 @@ flowchart TD
 ```
 
 * **Every project is a Docker image**, built by GitHub Actions when its default branch changes and stored on GHCR (`ghcr.io/angeluriot/<project>`), tagged `latest` and `sha-<commit>`. The server never builds anything: it downloads images and starts them.
+* **Deploys are automatic**: every 5 minutes, [`scripts/update.sh`](scripts/update.sh) downloads the new images of the running projects and restarts the ones that changed. Merging to a project's default branch is enough to put it online a few minutes later.
 * **[`compose.yml`](compose.yml)** lists every container: its image, secrets, data folders and healthcheck.
 * **[`Caddyfile`](Caddyfile)** says which domain and path go to which container, and redirects the bare domains to `www`.
 * Containers reach each other by service name (`http://my-app:3000`, `mongodb://mongo:27017`) on Compose's private network. Only Caddy publishes ports.
@@ -28,9 +29,11 @@ flowchart TD
 | `Caddyfile` | yes | Routing, redirects, certificates |
 | `env/<project>.env.example` | yes | Template of a project's secrets |
 | `.github/workflows/build-image.yml` | yes | Shared workflow that builds and pushes a project's image |
+| `scripts/update.sh`, `systemd/` | yes | Automatic deploys, run every 5 minutes |
 | `env/<project>.env` | **no** | Real secrets, only on the server |
 | `certs/` | **no** | Cloudflare Origin certificates, only on the server |
 | `data/` | **no** | Everything a container must keep between restarts, only on the server |
+| `.env` | **no** | Optional version pins (see [Everyday commands](#everyday-commands)) |
 
 On the server the repository lives in `/opt/infra`. **`env/`, `certs/` and `data/` are the only things to back up**: everything else comes back from GitHub.
 
@@ -80,7 +83,7 @@ jobs:
 
 Optional inputs: `context` (default `.`) and `dockerfile` (default `Dockerfile`). The image also gets a `GIT_SHA` build argument, handy to show the running version in `/health`.
 
-After the first build, make the image public so the server can download it: GitHub → your profile → **Packages** → the image → **Package settings** → **Change visibility** → **Public**.
+The image of a public repository is public, so the server can download it. For a private repository, make the image public after the first build: GitHub → your profile → **Packages** → the image → **Package settings** → **Change visibility** → **Public**.
 
 ### 3. Add it to `compose.yml`
 
@@ -99,6 +102,7 @@ After the first build, make the image public so the server can download it: GitH
       start_period: 30s
     labels:
       infra.project: "My app"
+      infra.auto_update: "true"
       infra.url: "https://www.my-app.com"
       infra.health: "https://www.my-app.com/health"
 ```
@@ -114,7 +118,7 @@ After the first build, make the image public so the server can download it: GitH
 
 	Copy them once from your PC with `scp -r assets infra:/opt/infra/data/my-app/`. They are backed up with the rest of `data/` (see [Everyday commands](#everyday-commands)). If the project's code imports one of these files, compile it when the container starts rather than in the image (see `proverbot`).
 * If it needs a database, add it as another service with its data in `data/` (see `mongo`), and no `ports:`.
-* The `labels` are for the future monitoring server: keep them up to date.
+* `infra.auto_update` lets `scripts/update.sh` deploy each new image. The other `labels` are for the future monitoring server: keep them up to date.
 
 ### 4. Route it in the `Caddyfile`
 
@@ -171,6 +175,8 @@ docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
 docker compose ps                      # wait for "healthy"
 ```
 
+From then on, every merge to the project's default branch is deployed automatically.
+
 ## Everyday commands
 
 Run them in `/opt/infra` on the server.
@@ -181,16 +187,18 @@ docker compose logs -f --tail 100 my-app   # logs of one container (Ctrl+C to qu
 docker stats --no-stream                   # CPU and RAM per container
 ```
 
-**Update a project** after GitHub built a new image:
+**Deploys** happen on their own a few minutes after GitHub built a new image. To see them, or to deploy right away:
 
 ```bash
-docker compose pull my-app && docker compose up -d my-app
+journalctl -u infra-update --since today    # what the automatic deploys did
+sudo systemctl start infra-update           # check for new images now
 ```
 
-**Go back to an older version** with the commit tag shown on the package page (each service has its own `<NAME>_TAG` variable in `compose.yml`). Running the same command without the variable goes back to `latest`:
+**Go back to an older version** with the commit tag shown on the package page: set the service's `<NAME>_TAG` variable (see `compose.yml`) in `/opt/infra/.env`, so the automatic deploys keep it. Delete the line to go back to `latest`:
 
 ```bash
-MY_APP_TAG=sha-1a2b3c4 docker compose up -d my-app
+echo "MY_APP_TAG=sha-1a2b3c4" >> .env
+docker compose up -d my-app
 ```
 
 **Back up** `env/`, `certs/` and `data/`. Dump databases rather than copying their files while they run, for example for Mongo:
@@ -227,3 +235,11 @@ On a fresh **Debian** server, with your SSH key already allowed:
 	```
 
 5. Put the secrets in `env/`, the certificates in `certs/` and the data in `data/` (from a backup or the previous server), then `docker compose up -d`.
+
+6. **Automatic deploys**:
+
+	```bash
+	sudo cp /opt/infra/systemd/infra-update.* /etc/systemd/system/
+	sudo systemctl daemon-reload
+	sudo systemctl enable --now infra-update.timer
+	```

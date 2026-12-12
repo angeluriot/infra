@@ -8,8 +8,8 @@
 #   certs/      Cloudflare Origin certificates
 #   data/       everything that must survive a redeploy (Mongo, Proverbot, ...)
 #
-# To roll a service back to an older image, set its tag before `docker compose up -d`,
-# for example: PAPERMAP_TAG=sha-1a2b3c4 docker compose up -d papermap
+# Services labelled infra.auto_update are updated automatically by scripts/update.sh.
+# To pin a service to an older image, set its tag in /opt/infra/.env (PAPERMAP_TAG=sha-1a2b3c4).
 
 name: infra
 
@@ -58,6 +58,7 @@ services:
       start_period: 30s
     labels:
       infra.project: "Papermap"
+      infra.auto_update: "true"   # deployed by scripts/update.sh when GitHub builds a new image
       infra.url: "https://www.papermap.org"
       infra.health: "https://www.papermap.org/health"
 
@@ -84,6 +85,7 @@ services:
       start_period: 30s
     labels:
       infra.project: "Hexawar.io"
+      infra.auto_update: "true"   # deployed by scripts/update.sh when GitHub builds a new image
       infra.url: "https://www.hexawar.io"
       infra.health: "https://www.hexawar.io/health"
 
@@ -123,6 +125,7 @@ services:
       start_period: 2m
     labels:
       infra.project: "Proverbot"
+      infra.auto_update: "true"   # deployed by scripts/update.sh when GitHub builds a new image
 
   # --- www.angeluriot.com (static sites) ----------------------------------------
 
@@ -136,6 +139,7 @@ services:
       retries: 3
     labels:
       infra.project: "Portfolio"
+      infra.auto_update: "true"   # deployed by scripts/update.sh when GitHub builds a new image
       infra.url: "https://www.angeluriot.com/portfolio/"
 
   maze_solver:
@@ -144,6 +148,7 @@ services:
     healthcheck: *static_healthcheck
     labels:
       infra.project: "Maze solver"
+      infra.auto_update: "true"   # deployed by scripts/update.sh when GitHub builds a new image
       infra.url: "https://www.angeluriot.com/maze_solver/"
 
   fly_battle:
@@ -152,4 +157,5 @@ services:
     healthcheck: *static_healthcheck
     labels:
       infra.project: "Fly Battle"
+      infra.auto_update: "true"   # deployed by scripts/update.sh when GitHub builds a new image
       infra.url: "https://www.angeluriot.com/jeu_college/"
