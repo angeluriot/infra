@@ -16,9 +16,9 @@ flowchart TD
 ```
 
 * **Every project is a Docker image**, built by GitHub Actions when its default branch changes and stored on GHCR (`ghcr.io/angeluriot/<project>`), tagged `latest` and `sha-<commit>`. The server never builds anything: it downloads images and starts them.
-* **Deploys are automatic**: every 5 minutes, [`scripts/update.sh`](scripts/update.sh) downloads the new images of the running projects and restarts the ones that changed. Merging to a project's default branch is enough to put it online a few minutes later.
+* **Deploys are automatic**: every 5 minutes, [`scripts/update.sh`](scripts/update.sh) pulls this repository (applying changes to `compose.yml` and the Caddyfile), downloads the new images of the running projects and restarts the ones that changed. Merging to a project's default branch, or to this repository, is enough: it is online a few minutes later.
 * **[`compose.yml`](compose.yml)** lists every container: its image, secrets, data folders and healthcheck.
-* **[`Caddyfile`](Caddyfile)** says which domain and path go to which container, and redirects the bare domains to `www`.
+* **[`caddy/Caddyfile`](caddy/Caddyfile)** says which domain and path go to which container, and redirects the bare domains to `www`.
 * Containers reach each other by service name (`http://my-app:3000`, `mongodb://mongo:27017`) on Compose's private network. Only Caddy publishes ports.
 
 ## Files
@@ -26,7 +26,7 @@ flowchart TD
 | Path | In git | What it is |
 | --- | --- | --- |
 | `compose.yml` | yes | Every container |
-| `Caddyfile` | yes | Routing, redirects, certificates |
+| `caddy/Caddyfile` | yes | Routing, redirects, certificates |
 | `env/<project>.env.example` | yes | Template of a project's secrets |
 | `.github/workflows/build-image.yml` | yes | Shared workflow that builds and pushes a project's image |
 | `scripts/update.sh`, `systemd/` | yes | Automatic deploys, run every 5 minutes |
@@ -120,7 +120,7 @@ The image of a public repository is public, so the server can download it. For a
 * If it needs a database, add it as another service with its data in `data/` (see `mongo`), and no `ports:`.
 * `infra.auto_update` lets `scripts/update.sh` deploy each new image. The other `labels` are for the future monitoring server: keep them up to date.
 
-### 4. Route it in the `Caddyfile`
+### 4. Route it in `caddy/Caddyfile`
 
 **On a new domain**: write the site once as a snippet, then serve it on `www` over HTTPS and HTTP, and redirect the bare domain:
 
@@ -162,15 +162,15 @@ The Origin certificate is only trusted by Cloudflare, so the records must stay p
 
 ### 6. Deploy
 
-Merge the changes to this repository, then on the server:
+Merge the changes to this repository. Within 5 minutes the server pulls them and reloads Caddy, but it never starts a new service by itself: put its files in place and start it once:
 
 ```bash
 cd /opt/infra
-git pull
+git pull                               # if the server has not pulled it yet
 nano env/my-app.env                    # if it has secrets
 mkdir -p data/my-app                   # if it keeps files or needs files not in git (copy them here)
 sudo chown -R 1000:1000 data/my-app    # 1000 = the "node" user that runs the container
-docker compose up -d                   # starts the new container
+docker compose up -d my-app            # starts the new container
 docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
 docker compose ps                      # wait for "healthy"
 ```
@@ -190,7 +190,7 @@ docker stats --no-stream                   # CPU and RAM per container
 **Deploys** happen on their own a few minutes after GitHub built a new image. To see them, or to deploy right away:
 
 ```bash
-journalctl -u infra-update --since today    # what the automatic deploys did
+sudo journalctl -u infra-update --since today   # what the automatic deploys did
 sudo systemctl start infra-update           # check for new images now
 ```
 
