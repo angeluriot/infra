@@ -25,21 +25,24 @@ main()
 
 update_repository()
 {
-	# Run git as the owner of the folder, so root never owns files in it
+	# Run git as the owner of the folder, so root never owns files in it.
+	# setpriv rather than runuser: no PAM session, so no extra lines in the journal.
 	owner=$(stat -c %U .)
-	before=$(runuser -u "$owner" -- git rev-parse HEAD)
+	owner_home=$(getent passwd "$owner" | cut -d: -f6)
+	as_owner() { setpriv --reuid="$owner" --regid="$owner" --init-groups env HOME="$owner_home" "$@"; }
+	before=$(as_owner git rev-parse HEAD)
 
-	if ! out=$(runuser -u "$owner" -- git pull --ff-only --quiet 2>&1); then
+	if ! out=$(as_owner git pull --ff-only --quiet 2>&1); then
 		echo "infra: git pull failed, keeping the current version:"
 		echo "$out"
 		return 0
 	fi
 
-	after=$(runuser -u "$owner" -- git rev-parse HEAD)
+	after=$(as_owner git rev-parse HEAD)
 	[ "$before" != "$after" ] || return 0
 
-	changed=$(runuser -u "$owner" -- git diff --name-only "$before" "$after")
-	echo "infra: updated to $(runuser -u "$owner" -- git log -1 --format='%h %s')"
+	changed=$(as_owner git diff --name-only "$before" "$after")
+	echo "infra: updated to $(as_owner git log -1 --format='%h %s')"
 
 	if echo "$changed" | grep -q '^compose.yml$'; then
 		running=$(docker compose ps --services --status running | tr '\n' ' ')
