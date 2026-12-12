@@ -11,7 +11,7 @@ Everything that runs on the shared VPS: **Papermap**, **Hexawar.io** (+ MongoDB)
                               │Caddy│  routes by domain and path
                               └──┬──┘
         ┌───────────────┬────────┴────────┬─────────────────────────────┐
-  papermap.org      hexawar.io     www.angeluriot.com             (no port)
+www.papermap.org  www.hexawar.io www.angeluriot.com             (no port)
         │               │          /portfolio/  /maze_solver/        proverbot
     papermap         hexawar ── mongo   /jeu_college/                     │
                                  portfolio  maze_solver  fly_battle    posts on X

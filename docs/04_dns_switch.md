@@ -46,7 +46,7 @@ Do it **outside the posting hours** (14:00, 17:00 and 21:00, Paris time), so tha
 ### III.&ensp;papermap.org
 
 1. Cloudflare → `papermap.org` → **DNS** → edit `papermap.org` and `www`: IP of the new VPS, **Proxied**.
-2. Open `https://papermap.org`, a map, and the search.
+2. Open `https://www.papermap.org` (and check `https://papermap.org` redirects to it), a map, and the search.
 
 	* [ ] Papermap works
 
@@ -59,7 +59,7 @@ Do it **outside the posting hours** (14:00, 17:00 and 21:00, Paris time), so tha
 ### IV.&ensp;hexawar.io
 
 1. Cloudflare → `hexawar.io` → **DNS** → edit `hexawar.io` and `www`: IP of the new VPS, **Proxied**.
-2. Open `https://hexawar.io`, log into an existing account and play a game.
+2. Open `https://www.hexawar.io` (and check `https://hexawar.io` redirects to it), log into an existing account and play a game.
 
 	* [ ] The account still has its level and skins, and the game runs
 

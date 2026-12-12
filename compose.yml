@@ -58,8 +58,8 @@ services:
       start_period: 30s
     labels:
       infra.project: "Papermap"
-      infra.url: "https://papermap.org"
-      infra.health: "https://papermap.org/health"
+      infra.url: "https://www.papermap.org"
+      infra.health: "https://www.papermap.org/health"
 
   # --- hexawar.io ---------------------------------------------------------------
 
@@ -84,8 +84,8 @@ services:
       start_period: 30s
     labels:
       infra.project: "Hexawar.io"
-      infra.url: "https://hexawar.io"
-      infra.health: "https://hexawar.io/health"
+      infra.url: "https://www.hexawar.io"
+      infra.health: "https://www.hexawar.io/health"
 
   mongo:
     <<: *common

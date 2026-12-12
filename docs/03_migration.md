@@ -42,6 +42,7 @@ GitHub → your profile → **Packages** → the image → **Package settings** 
 	* **Delete** the `MONGODB_URL` line (`compose.yml` sets it).
 	* Set `MONGODB_USER` and `MONGODB_PASSWORD` to the values of `env/mongo.env`.
 	* Keep `TOKEN_SECRET` as it is: changing it would log every player out.
+	* Set `DOMAIN=https://www.hexawar.io` (the address players come back to after a Stripe payment).
 
 4. Protect the files:
 
@@ -102,8 +103,8 @@ args=(-k -s -o /dev/null -w "%{http_code} %{redirect_url}\n")
 for h in papermap.org www.papermap.org hexawar.io www.hexawar.io angeluriot.com www.angeluriot.com; do
   args+=(--resolve "$h:443:127.0.0.1" --resolve "$h:80:127.0.0.1")
 done
-for u in https://papermap.org/ https://papermap.org/health https://www.papermap.org/ \
-         https://hexawar.io/ https://hexawar.io/health "https://hexawar.io/socket.io/?EIO=4&transport=polling" \
+for u in https://www.papermap.org/ https://www.papermap.org/health https://papermap.org/ \
+         https://www.hexawar.io/ https://www.hexawar.io/health "https://www.hexawar.io/socket.io/?EIO=4&transport=polling" \
          https://angeluriot.com/ https://www.angeluriot.com/ https://www.angeluriot.com/portfolio/ \
          https://www.angeluriot.com/maze_solver/ https://www.angeluriot.com/jeu_college/ http://www.angeluriot.com/portfolio/; do
   printf "%-60s " "$u"; curl "${args[@]}" "$u"
@@ -112,6 +113,6 @@ EOF
 bash /tmp/test.sh
 ```
 
-* [ ] Every line shows `200`, except the redirects: `www.papermap.org` → `https://papermap.org/`, `angeluriot.com` → `https://www.angeluriot.com/`, `www.angeluriot.com/` → `/portfolio/`
+* [ ] Every line shows `200`, except the redirects: `papermap.org` → `https://www.papermap.org/`, `angeluriot.com` → `https://www.angeluriot.com/`, `www.angeluriot.com/` → `/portfolio/`
 
 Next: [Part 4: Switch the DNS, one domain at a time](04_dns_switch.md)

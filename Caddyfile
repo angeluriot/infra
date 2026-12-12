@@ -45,7 +45,7 @@
 	redir /{args[0]} /{args[0]}/ permanent
 	handle_path /{args[0]}/* {
 		reverse_proxy {args[1]}:80 {
-			@not_found status 404
+			@not_found status 403 404
 			handle_response @not_found {
 				redir * /portfolio/ 302
 			}
@@ -94,36 +94,36 @@
 	}
 }
 
-# papermap.org (www redirects to the bare domain)
-https://papermap.org {
-	import origin_cert papermap.org
-	import papermap
-}
-http://papermap.org {
-	import papermap
-}
+# papermap.org (the bare domain redirects to www)
 https://www.papermap.org {
 	import origin_cert papermap.org
-	redir https://papermap.org{uri} permanent
+	import papermap
 }
 http://www.papermap.org {
-	redir https://papermap.org{uri} permanent
+	import papermap
+}
+https://papermap.org {
+	import origin_cert papermap.org
+	redir https://www.papermap.org{uri} permanent
+}
+http://papermap.org {
+	redir https://www.papermap.org{uri} permanent
 }
 
-# hexawar.io (www redirects to the bare domain)
-https://hexawar.io {
-	import origin_cert hexawar.io
-	import hexawar
-}
-http://hexawar.io {
-	import hexawar
-}
+# hexawar.io (the bare domain redirects to www)
 https://www.hexawar.io {
 	import origin_cert hexawar.io
-	redir https://hexawar.io{uri} permanent
+	import hexawar
 }
 http://www.hexawar.io {
-	redir https://hexawar.io{uri} permanent
+	import hexawar
+}
+https://hexawar.io {
+	import origin_cert hexawar.io
+	redir https://www.hexawar.io{uri} permanent
+}
+http://hexawar.io {
+	redir https://www.hexawar.io{uri} permanent
 }
 
 # angeluriot.com (the bare domain redirects to www)
