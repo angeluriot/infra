@@ -43,6 +43,7 @@ In the project's repository, add a `Dockerfile` (and a `.dockerignore` that excl
 * **No secrets in the image.** Read them from environment variables at startup: they come from `env/<project>.env`.
 * **Listen on a fixed port** (for example `3000`). No need to publish it, Caddy reaches it from inside.
 * **Write only in one folder** (for example `/app/data`), mounted from `data/<project>/` on the server. Anything else is lost on update.
+* **Keep private files out of the image.** The images are public, so files the project needs but that are not in git (private assets, generated files, a queue...) live in `data/<project>/` on the server and are mounted into the container (see step 3).
 * **Run as a non-root user** (`USER node` in Node images).
 * **Answer a health route** (`GET /health` → `200`) for a web app, so Docker and the monitoring know it works. A bot with no port can touch a file every minute instead (see `proverbot` in `compose.yml`).
 
@@ -103,6 +104,15 @@ After the first build, make the image public so the server can download it: GitH
 ```
 
 * If it has secrets, commit `env/my-app.env.example` with the variable names and fake values.
+* If it needs files that are not in git, mount each folder from `data/my-app/` (add `:ro` at the end if the project only reads it):
+
+	```yaml
+	    volumes:
+	      - ./data/my-app/assets:/app/assets:ro
+	      - ./data/my-app/queue:/app/queue
+	```
+
+	Copy them once from your PC with `scp -r assets infra:/opt/infra/data/my-app/`. They are backed up with the rest of `data/` (see [Everyday commands](#everyday-commands)). If the project's code imports one of these files, compile it when the container starts rather than in the image (see `proverbot`).
 * If it needs a database, add it as another service with its data in `data/` (see `mongo`), and no `ports:`.
 * The `labels` are for the future monitoring server: keep them up to date.
 
@@ -154,7 +164,8 @@ Merge the changes to this repository, then on the server:
 cd /opt/infra
 git pull
 nano env/my-app.env                    # if it has secrets
-mkdir -p data/my-app && sudo chown 1000:1000 data/my-app   # if it keeps files (1000 = the "node" user)
+mkdir -p data/my-app                   # if it keeps files or needs files not in git (copy them here)
+sudo chown -R 1000:1000 data/my-app    # 1000 = the "node" user that runs the container
 docker compose up -d                   # starts the new container
 docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
 docker compose ps                      # wait for "healthy"
@@ -193,7 +204,7 @@ sudo tar czf ~/infra-$(date +%F).tar.gz --exclude=data/mongo env certs data
 
 ## Set up a new server
 
-On a fresh Ubuntu server, with your SSH key already allowed:
+On a fresh **Debian** server, with your SSH key already allowed:
 
 1. **Lock SSH** to keys only (check first that the key login works):
 
@@ -202,9 +213,9 @@ On a fresh Ubuntu server, with your SSH key already allowed:
 	sudo systemctl restart ssh
 	```
 
-2. **Firewall**: `sudo ufw allow 22/tcp && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw enable`
+2. **Firewall**: `sudo apt install -y ufw && sudo ufw allow 22/tcp && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw enable`
 
-3. **Docker** from [its official repository](https://docs.docker.com/engine/install/ubuntu/), then `sudo usermod -aG docker $USER` and log in again.
+3. **Git and Docker**: `sudo apt install -y git`, then Docker from [its official repository](https://docs.docker.com/engine/install/debian/), then `sudo usermod -aG docker $USER` and log in again.
 
 4. **This repository**:
 
