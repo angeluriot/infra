@@ -29,7 +29,8 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # The folder, not the file: a file mount would keep the old version after a git pull
+      - ./caddy:/etc/caddy:ro
       - ./certs:/certs:ro
       - ./data/caddy:/data
     healthcheck:
