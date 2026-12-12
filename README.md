@@ -1,52 +1,62 @@
-# infra
+# Infra
 
-Everything that runs on the shared VPS: **Papermap**, **Hexawar.io** (+ MongoDB), **Proverbot** and **www.angeluriot.com** (Portfolio, Maze solver, Fly Battle).
+One server, many projects. Every project runs in its own Docker container, and a single [Caddy](https://caddyserver.com) container sends each visitor to the right one.
 
 ```
-                   Cloudflare (HTTPS, orange cloud)
-                                 │
-                       VPS ports 80 / 443
-                                 │
-                              ┌──┴──┐
-                              │Caddy│  routes by domain and path
-                              └──┬──┘
-        ┌───────────────┬────────┴────────┬─────────────────────────────┐
-www.papermap.org  www.hexawar.io www.angeluriot.com             (no port)
-        │               │          /portfolio/  /maze_solver/        proverbot
-    papermap         hexawar ── mongo   /jeu_college/                     │
-                                 portfolio  maze_solver  fly_battle    posts on X
+         Visitors
+            │  HTTPS
+        Cloudflare        DNS + proxy (orange cloud)
+            │  HTTPS (Cloudflare Origin certificate)
+   ┌────────┴──────────────────────── server ─┐
+   │      Caddy   (the only public ports: 80, 443)
+   │        │  routes by domain and path
+   │   ┌────┴─────┬─────────────┐
+   │  web app   static site   database / bot / ...   (no public port)
+   └──────────────────────────────────────────┘
 ```
 
-* **Caddy** is the only container with public ports. It sends each request to the right container and talks HTTPS with Cloudflare using a Cloudflare Origin certificate.
-* Every app is a **Docker image** built by GitHub Actions (each repository calls [`build-image.yml`](.github/workflows/build-image.yml)) and stored on GHCR: `ghcr.io/angeluriot/<app>:latest` and `:sha-<commit>`.
-* The VPS never builds anything: it only downloads images (`docker compose pull`) and starts them.
+* **Every project is a Docker image**, built by GitHub Actions when its default branch changes and stored on GHCR (`ghcr.io/angeluriot/<project>`), tagged `latest` and `sha-<commit>`. The server never builds anything: it downloads images and starts them.
+* **[`compose.yml`](compose.yml)** lists every container: its image, secrets, data folders and healthcheck.
+* **[`Caddyfile`](Caddyfile)** says which domain and path go to which container, and redirects the bare domains to `www`.
+* Containers reach each other by service name (`http://my-app:3000`, `mongodb://mongo:27017`) on Compose's private network. Only Caddy publishes ports.
 
 ## Files
 
 | Path | In git | What it is |
 | --- | --- | --- |
-| `compose.yml` | yes | Every container, its image, volumes, healthcheck |
-| `Caddyfile` | yes | Which domain / path goes to which container |
-| `env/*.env.example` | yes | Templates of the secrets files |
-| `.github/workflows/build-image.yml` | yes | Shared workflow that builds and pushes an app image |
-| `docs/` | yes | Step by step guides |
-| `env/*.env` | **no** | Secrets of each app (only on the VPS) |
-| `certs/` | **no** | Cloudflare Origin certificates (only on the VPS) |
-| `data/` | **no** | Mongo, Proverbot data and queue, Hexawar blacklist (only on the VPS) |
+| `compose.yml` | yes | Every container |
+| `Caddyfile` | yes | Routing, redirects, certificates |
+| `env/<project>.env.example` | yes | Template of a project's secrets |
+| `.github/workflows/build-image.yml` | yes | Shared workflow that builds and pushes a project's image |
+| `env/<project>.env` | **no** | Real secrets, only on the server |
+| `certs/` | **no** | Cloudflare Origin certificates, only on the server |
+| `data/` | **no** | Everything a container must keep between restarts, only on the server |
 
-On the VPS, the repository lives in `/opt/infra`. **`env/`, `certs/` and `data/` are the only things to back up**: everything else comes back from GitHub.
+On the server the repository lives in `/opt/infra`. **`env/`, `certs/` and `data/` are the only things to back up**: everything else comes back from GitHub.
 
-## Guides
+## Add a project
 
-1. [Set up the VPS](docs/01_vps_setup.md)
-2. [Cloudflare Origin certificates](docs/02_certificates.md)
-3. [Copy the secrets and data, start and test](docs/03_migration.md)
-4. [Switch the DNS, one domain at a time](docs/04_dns_switch.md)
-5. [Everyday commands: update, rollback, logs, backup](docs/05_operations.md)
+### 1. Make it a Docker image
 
-## Add the build to an app repository
+In the project's repository, add a `Dockerfile` (and a `.dockerignore` that excludes `.git`, `.env` and `node_modules`). A few rules make it fit here:
 
-Create `.github/workflows/build.yml` in the app repository (with its real default branch):
+* **No secrets in the image.** Read them from environment variables at startup: they come from `env/<project>.env`.
+* **Listen on a fixed port** (for example `3000`). No need to publish it, Caddy reaches it from inside.
+* **Write only in one folder** (for example `/app/data`), mounted from `data/<project>/` on the server. Anything else is lost on update.
+* **Run as a non-root user** (`USER node` in Node images).
+* **Answer a health route** (`GET /health` → `200`) for a web app, so Docker and the monitoring know it works. A bot with no port can touch a file every minute instead (see `proverbot` in `compose.yml`).
+
+A static site only needs:
+
+```dockerfile
+FROM caddy:2-alpine
+COPY . /srv
+CMD ["caddy", "file-server", "--root", "/srv", "--listen", ":80"]
+```
+
+### 2. Build it on GitHub
+
+Add `.github/workflows/build.yml` to the project (with its real default branch):
 
 ```yaml
 name: Build image
@@ -67,4 +77,142 @@ jobs:
       image: my-app
 ```
 
-Optional inputs: `context` (default `.`) and `dockerfile` (default `Dockerfile`).
+Optional inputs: `context` (default `.`) and `dockerfile` (default `Dockerfile`). The image also gets a `GIT_SHA` build argument, handy to show the running version in `/health`.
+
+After the first build, make the image public so the server can download it: GitHub → your profile → **Packages** → the image → **Package settings** → **Change visibility** → **Public**.
+
+### 3. Add it to `compose.yml`
+
+```yaml
+  my-app:
+    <<: *common
+    image: ghcr.io/angeluriot/my-app:${MY_APP_TAG:-latest}
+    env_file: env/my-app.env             # only if it has secrets
+    volumes:
+      - ./data/my-app:/app/data          # only if it keeps files
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    labels:
+      infra.project: "My app"
+      infra.url: "https://www.my-app.com"
+      infra.health: "https://www.my-app.com/health"
+```
+
+* If it has secrets, commit `env/my-app.env.example` with the variable names and fake values.
+* If it needs a database, add it as another service with its data in `data/` (see `mongo`), and no `ports:`.
+* The `labels` are for the future monitoring server: keep them up to date.
+
+### 4. Route it in the `Caddyfile`
+
+**On a new domain**: write the site once as a snippet, then serve it on `www` over HTTPS and HTTP, and redirect the bare domain:
+
+```caddyfile
+(my-app) {
+	import access_log
+	reverse_proxy my-app:3000 {
+		import real_ip
+	}
+}
+
+https://www.my-app.com {
+	import origin_cert my-app.com
+	import my-app
+}
+http://www.my-app.com {
+	import my-app
+}
+https://my-app.com {
+	import origin_cert my-app.com
+	redir https://www.my-app.com{uri} permanent
+}
+http://my-app.com {
+	redir https://www.my-app.com{uri} permanent
+}
+```
+
+**Under a path of an existing domain** (a static site): add `import static_site <path> <service>` in that domain's snippet. Unknown files redirect to the domain's home instead of showing an error.
+
+`real_ip` passes the visitor's real IP to the app in `X-Real-IP`, `X-Forwarded-For` and `X-Client-IP`. Use one of those headers in the app, never the socket address (it is always Caddy's).
+
+### 5. Domain and certificate (new domain only)
+
+1. Cloudflare → **DNS**: an `A` record for the bare domain and one for `www`, both pointing to the server's IP, **Proxied** (orange cloud).
+2. Cloudflare → **SSL/TLS** → **Origin Server** → **Create Certificate** (RSA, hostnames `my-app.com` and `*.my-app.com`, 15 years). Save the two blocks on the server as `certs/my-app.com.pem` and `certs/my-app.com.key` (the key is shown only once), then `chmod 600 certs/*.key`.
+3. Cloudflare → **SSL/TLS** → **Overview**: mode **Full (strict)**.
+
+The Origin certificate is only trusted by Cloudflare, so the records must stay proxied.
+
+### 6. Deploy
+
+Merge the changes to this repository, then on the server:
+
+```bash
+cd /opt/infra
+git pull
+nano env/my-app.env                    # if it has secrets
+mkdir -p data/my-app && sudo chown 1000:1000 data/my-app   # if it keeps files (1000 = the "node" user)
+docker compose up -d                   # starts the new container
+docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+docker compose ps                      # wait for "healthy"
+```
+
+## Everyday commands
+
+Run them in `/opt/infra` on the server.
+
+```bash
+docker compose ps                          # every container and its health
+docker compose logs -f --tail 100 my-app   # logs of one container (Ctrl+C to quit)
+docker stats --no-stream                   # CPU and RAM per container
+```
+
+**Update a project** after GitHub built a new image:
+
+```bash
+docker compose pull my-app && docker compose up -d my-app
+```
+
+**Go back to an older version** with the commit tag shown on the package page (each service has its own `<NAME>_TAG` variable in `compose.yml`). Running the same command without the variable goes back to `latest`:
+
+```bash
+MY_APP_TAG=sha-1a2b3c4 docker compose up -d my-app
+```
+
+**Back up** `env/`, `certs/` and `data/`. Dump databases rather than copying their files while they run, for example for Mongo:
+
+```bash
+docker compose exec -T mongo sh -c 'mongodump -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --archive --gzip' > ~/mongo-$(date +%F).archive.gz
+sudo tar czf ~/infra-$(date +%F).tar.gz --exclude=data/mongo env certs data
+```
+
+**Free disk space** with `docker image prune -f`. **Never run `docker system prune --volumes`**: it can delete the data of a stopped container.
+
+## Set up a new server
+
+On a fresh Ubuntu server, with your SSH key already allowed:
+
+1. **Lock SSH** to keys only (check first that the key login works):
+
+	```bash
+	echo -e "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no" | sudo tee /etc/ssh/sshd_config.d/99-hardening.conf
+	sudo systemctl restart ssh
+	```
+
+2. **Firewall**: `sudo ufw allow 22/tcp && sudo ufw allow 80/tcp && sudo ufw allow 443/tcp && sudo ufw enable`
+
+3. **Docker** from [its official repository](https://docs.docker.com/engine/install/ubuntu/), then `sudo usermod -aG docker $USER` and log in again.
+
+4. **This repository**:
+
+	```bash
+	sudo mkdir -p /opt/infra && sudo chown $USER:$USER /opt/infra
+	git clone https://github.com/angeluriot/infra.git /opt/infra
+	cd /opt/infra
+	mkdir -p env certs data/caddy
+	```
+
+5. Put the secrets in `env/`, the certificates in `certs/` and the data in `data/` (from a backup or the previous server), then `docker compose up -d`.

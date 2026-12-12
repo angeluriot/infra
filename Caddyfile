@@ -1,7 +1,7 @@
 # Caddy receives every request for the 3 domains and sends it to the right container.
 #
 # HTTPS: Cloudflare proxies every domain (orange cloud). Between Cloudflare and this
-# server, Caddy uses Cloudflare Origin certificates stored in ./certs (see docs/02_certificates.md).
+# server, Caddy uses Cloudflare Origin certificates stored in ./certs (see README.md).
 # Every site also answers plain HTTP, so Cloudflare's "Flexible" SSL mode keeps working
 # until the zone is switched to "Full (strict)".
 {
