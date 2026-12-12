@@ -1,0 +1,155 @@
+# Every container of the shared VPS.
+#
+# Only Caddy opens ports on the internet (80 and 443). The other containers talk to each
+# other on Compose's private network, by service name (papermap, mongo...).
+#
+# Files that are NOT in git and only exist on the VPS (see README.md):
+#   env/*.env   secrets of each app
+#   certs/      Cloudflare Origin certificates
+#   data/       everything that must survive a redeploy (Mongo, Proverbot, ...)
+#
+# To roll a service back to an older image, set its tag before `docker compose up -d`,
+# for example: PAPERMAP_TAG=sha-1a2b3c4 docker compose up -d papermap
+
+name: infra
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  caddy:
+    <<: *common
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+      - ./data/caddy:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    labels:
+      infra.project: "Caddy"
+
+  # --- papermap.org -------------------------------------------------------------
+
+  papermap:
+    <<: *common
+    image: ghcr.io/angeluriot/papermap:${PAPERMAP_TAG:-latest}
+    env_file: env/papermap.env
+    environment:
+      NODE_OPTIONS: "--max_old_space_size=2048 --experimental-loader=newrelic/esm-loader.mjs -r newrelic"
+      # The New Relic agent logs to the container output (it can't write in /Papermap)
+      NEW_RELIC_LOG: "stdout"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    labels:
+      infra.project: "Papermap"
+      infra.url: "https://www.papermap.org"
+      infra.health: "https://www.papermap.org/health"
+
+  # --- hexawar.io ---------------------------------------------------------------
+
+  hexawar:
+    <<: *common
+    image: ghcr.io/angeluriot/hexawar:${HEXAWAR_TAG:-latest}
+    env_file: env/hexawar.env
+    environment:
+      PORT: "3000"
+      MONGODB_URL: "mongodb://mongo:27017/hexawar"
+      BLACKLIST_PATH: "/app/data/blacklist.txt"
+    volumes:
+      - ./data/hexawar:/app/data
+    depends_on:
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    labels:
+      infra.project: "Hexawar.io"
+      infra.url: "https://www.hexawar.io"
+      infra.health: "https://www.hexawar.io/health"
+
+  mongo:
+    <<: *common
+    image: mongo:7.0
+    env_file: env/mongo.env
+    volumes:
+      - ./data/mongo:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    labels:
+      infra.project: "Hexawar.io"
+
+  # --- Proverbot (no port, posts on X) ------------------------------------------
+
+  proverbot:
+    <<: *common
+    image: ghcr.io/angeluriot/proverbot:${PROVERBOT_TAG:-latest}
+    env_file: env/proverbot.env
+    environment:
+      # The posting schedule follows the local time.
+      TZ: "Europe/Paris"
+    volumes:
+      - ./data/proverbot/data:/app/data
+      - ./data/proverbot/queue:/app/queue
+    healthcheck:
+      # The bot touches this file every minute while it runs.
+      test: ["CMD-SHELL", "test -n \"$$(find /tmp/heartbeat -mmin -5)\""]
+      interval: 1m
+      timeout: 5s
+      retries: 3
+      start_period: 2m
+    labels:
+      infra.project: "Proverbot"
+
+  # --- www.angeluriot.com (static sites) ----------------------------------------
+
+  portfolio:
+    <<: *common
+    image: ghcr.io/angeluriot/portfolio:${PORTFOLIO_TAG:-latest}
+    healthcheck: &static_healthcheck
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    labels:
+      infra.project: "Portfolio"
+      infra.url: "https://www.angeluriot.com/portfolio/"
+
+  maze_solver:
+    <<: *common
+    image: ghcr.io/angeluriot/maze_solver:${MAZE_SOLVER_TAG:-latest}
+    healthcheck: *static_healthcheck
+    labels:
+      infra.project: "Maze solver"
+      infra.url: "https://www.angeluriot.com/maze_solver/"
+
+  fly_battle:
+    <<: *common
+    image: ghcr.io/angeluriot/fly-battle:${FLY_BATTLE_TAG:-latest}
+    healthcheck: *static_healthcheck
+    labels:
+      infra.project: "Fly Battle"
+      infra.url: "https://www.angeluriot.com/jeu_college/"

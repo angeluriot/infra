@@ -1,0 +1,5 @@
+# Only on the VPS, never in git
+env/*.env
+certs/*
+!certs/.gitkeep
+data/
