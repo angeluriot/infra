@@ -2,17 +2,17 @@
 
 One server, many projects. Every project runs in its own Docker container, and a single [Caddy](https://caddyserver.com) container sends each visitor to the right one.
 
-```
-         Visitors
-            │  HTTPS
-        Cloudflare        DNS + proxy (orange cloud)
-            │  HTTPS (Cloudflare Origin certificate)
-   ┌────────┴──────────────────────── server ─┐
-   │      Caddy   (the only public ports: 80, 443)
-   │        │  routes by domain and path
-   │   ┌────┴─────┬─────────────┐
-   │  web app   static site   database / bot / ...   (no public port)
-   └──────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    V([Visitors]) -->|HTTPS| CF[Cloudflare<br/>DNS + proxy]
+    CF -->|"HTTPS, ports 80 and 443<br/>(Cloudflare Origin certificate)"| C
+    subgraph S["Server (only Caddy has public ports)"]
+        C["Caddy<br/>routes by domain and path"]
+        C --> W[Web app]
+        C --> T[Static site]
+        W --> D[(Database)]
+        B[Bot, worker...]
+    end
 ```
 
 * **Every project is a Docker image**, built by GitHub Actions when its default branch changes and stored on GHCR (`ghcr.io/angeluriot/<project>`), tagged `latest` and `sha-<commit>`. The server never builds anything: it downloads images and starts them.
