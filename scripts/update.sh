@@ -14,6 +14,7 @@ targets=$(docker ps --filter label=infra.auto_update=true --format '{{.Label "co
 
 [ -n "${targets% }" ] || exit 0
 
-docker compose pull --quiet $targets
+# Quiet when nothing changes: show the pull output only if it fails
+out=$(docker compose pull --quiet $targets 2>&1) || { echo "$out"; exit 1; }
 docker compose up -d --no-deps $targets 2>&1 | grep -E 'Recreate|Started' || true
 docker image prune -f > /dev/null
