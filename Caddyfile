@@ -39,15 +39,15 @@
 	}
 }
 
-# A static site served under a path of www.angeluriot.com.
-# Unknown files redirect to the portfolio, like the old Express server did.
+# A static site served under a path of a domain: import static_site <path> <service> <fallback>
+# Unknown files redirect to <fallback> instead of showing an error page.
 (static_site) {
 	redir /{args[0]} /{args[0]}/ permanent
 	handle_path /{args[0]}/* {
 		reverse_proxy {args[1]}:80 {
 			@not_found status 403 404
 			handle_response @not_found {
-				redir * /portfolio/ 302
+				redir * {args[2]} 302
 			}
 		}
 	}
@@ -85,9 +85,9 @@
 			TXT 200
 	}
 
-	import static_site portfolio portfolio
-	import static_site maze_solver maze_solver
-	import static_site jeu_college fly_battle
+	import static_site portfolio portfolio /portfolio/
+	import static_site maze_solver maze_solver /portfolio/
+	import static_site jeu_college fly_battle /portfolio/
 
 	handle {
 		redir * /portfolio/ 302

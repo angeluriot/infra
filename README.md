@@ -134,7 +134,7 @@ http://my-app.com {
 }
 ```
 
-**Under a path of an existing domain** (a static site): add `import static_site <path> <service>` in that domain's snippet. Unknown files redirect to the domain's home instead of showing an error.
+**Under a path of an existing domain** (a static site): add `import static_site <path> <service> <fallback>` in that domain's snippet, for example `import static_site my-app my-app /`. Unknown files redirect to `<fallback>` instead of showing an error page.
 
 `real_ip` passes the visitor's real IP to the app in `X-Real-IP`, `X-Forwarded-For` and `X-Client-IP`. Use one of those headers in the app, never the socket address (it is always Caddy's).
 
